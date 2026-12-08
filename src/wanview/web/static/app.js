@@ -121,7 +121,11 @@ function renderBonding(state) {
   entries.push(["DSL limit ↓ / ↑", pair(megabits(b.limitDown), rate(b.limitUp)), null, "Traffic above these rates overflows from DSL to 5G."]);
   if (t && t.mobileDown !== undefined) {
     entries.push(["5G now ↓ / ↑", pair(megabits(t.mobileDown), rate(t.mobileUp)), null, "Live: measured on LAN1 (5G receiver) every 5 s."],
-                 ["DSL now ≈", pair(megabits(t.dslEstimateDown), rate(t.dslEstimateUp)), null, "Live estimate: wired client traffic minus 5G; Wi-Fi is not counted."]);
+                 ["DSL now ≈", t.dslEstimateDownUnreliable && t.dslEstimateUpUnreliable ? "unreliable (local LAN traffic)"
+                  : pair(t.dslEstimateDownUnreliable ? "unreliable" : megabits(t.dslEstimateDown),
+                         t.dslEstimateUpUnreliable ? "unreliable" : rate(t.dslEstimateUp)), null,
+                  "Live estimate: wired client traffic minus 5G; Wi-Fi is not counted, local transfers between devices are. " +
+                  "\"unreliable\": above the DSL sync rate, so local traffic is included."]);
   } else if (b.overflowInterval) {
     entries.push(["5G average ↓ / ↑", pair(megabits(b.overflowDown), rate(b.overflowUp)), null,
                   `Average 5G traffic over the last ${Math.round(b.overflowInterval / 60)} min.`]);

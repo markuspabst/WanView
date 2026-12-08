@@ -14,9 +14,11 @@ from wanview.app.store import Settings, Store
 from wanview.domain.line import DSLDetails
 from wanview.domain.samples import EventKind, EventSample, LineSample, OverflowSample, SpeedTestSample, StatusSample
 from wanview.domain.status import LineStatus
+from wanview.domain.traffic import LANTrafficRate, PortRate
 from wanview.speedport.engineer_page import EngineerPage
 from wanview.speedport.varlist import VarList
 from wanview.web.server import create_app
+from wanview.web.state import state
 
 DEFAULTS = Settings(router_url="https://speedport.ip", status_interval=3600, details_interval=3600)
 
@@ -203,6 +205,21 @@ def test_history_includes_bonding_state(tmp_path: Path) -> None:
     with client(tmp_path, FakeRouter()) as api:
         row = api.get("/api/history?range=day").json()["overflow"][0]
         assert row[1:] == [2_000_000, 100_000, True, False, 84_716_000, 30_121_000]
+
+
+def test_dsl_estimate_above_sync_rate_is_flagged_not_shown(tmp_path: Path) -> None:
+    store = Store(tmp_path, DEFAULTS)
+    monitor = Monitor(store, None, client_factory=FakeRouter().client, speed_tester=FakeTester(),
+                      dns_tester=FakeDnsTester())
+    monitor.readings.status = LineStatus.from_vars(VarList.from_json(
+        '[{"varid":"onlinestatus","varvalue":"online"},{"varid":"dsl_link_status","varvalue":"online"},'
+        '{"varid":"dsl_downstream","varvalue":"90000000"},{"varid":"dsl_upstream","varvalue":"40000000"},'
+        '{"varid":"use_lte","varvalue":"1"},{"varid":"ex5g_model_name","varvalue":"5G-EmpfaengerSE"}]'))
+    # LAN2 receives 160 Mbit/s, 5G carries none: at least 70 Mbit/s is local traffic, not DSL.
+    monitor.readings.traffic = LANTrafficRate((PortRate(1, 0, 0), PortRate(2, 160_000_000, 10_000_000)))
+    traffic = state(monitor)["traffic"]
+    assert (traffic["dslEstimateDown"], traffic["dslEstimateUp"]) == (None, 10_000_000)
+    assert (traffic["dslEstimateDownUnreliable"], traffic["dslEstimateUpUnreliable"]) == (True, False)
 
 
 def test_history_has_5g_volume_and_speed_test_volume(tmp_path: Path) -> None:

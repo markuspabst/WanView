@@ -179,7 +179,7 @@ The normal sync rate is the median of the last 7 days of logged status polls (pe
 
 - Tested with Speedport Smart 4 Typ A, firmware 010139.5.0.001.1, from macOS (Python 3.13). The Docker image is built and published by GitHub Actions (amd64, arm64); it has been started on a Synology NAS; monitoring the router from there is not yet confirmed.
 - The router's self-signed certificate is not verified (the client only talks to the configured router address).
-- The DSL estimate is too low while Wi-Fi clients transfer and too high during local transfers between wired devices; no Wi-Fi or WAN byte counters are available.
+- The DSL estimate is too low while Wi-Fi clients transfer and too high during local transfers between devices; no Wi-Fi or WAN byte counters are available. An estimate above the DSL sync rate is shown as "unreliable" instead of a number.
 - The router occasionally reports DSL sync 0 while online, the DSL page 0.0 dB for missing upstream levels, and the receiver RSRP/RSRQ 0.0 without a measurement; all are treated as no value (also in older log rows shown in the history).
 - Router restart: if the router restarts before answering, a failure is shown although it restarts.
 - The router's e-mail notification on security events (which may include logins) is not changed by WanView: settings data pages (`EMailNotify.json`, `SystemMessages.json`, `LAN.json`, `Overview.json`) return empty lists to this client although the router reports it as logged in (`loginstate=1`). Tried without success: loading the overview page first, browser headers, POST reads, `challengev`/`derivedk` cookies. Switch the notification off in the router: Einstellungen → E-Mail-Benachrichtigung → "Ein sicherheits-relevantes Ereignis ist aufgetreten".

@@ -138,13 +138,25 @@ def state(monitor: Monitor) -> dict:
         if has_receiver:
             hybrid = HybridTrafficRate.from_lan(readings.traffic)
             ports = hybrid.client_ports
+            down_sync = status.dsl_downstream if status else None
+            up_sync = status.dsl_upstream if status else None
+            down_unreliable = _above(hybrid.dsl_down_estimate_bps, down_sync)
+            up_unreliable = _above(hybrid.dsl_up_estimate_bps, up_sync)
             traffic.update(mobileDown=hybrid.mobile_down_bps, mobileUp=hybrid.mobile_up_bps,
-                           dslEstimateDown=hybrid.dsl_down_estimate_bps, dslEstimateUp=hybrid.dsl_up_estimate_bps)
+                           dslEstimateDown=None if down_unreliable else hybrid.dsl_down_estimate_bps,
+                           dslEstimateUp=None if up_unreliable else hybrid.dsl_up_estimate_bps,
+                           dslEstimateDownUnreliable=down_unreliable, dslEstimateUpUnreliable=up_unreliable)
         traffic["ports"] = [{"number": port.number, "down": port.down_bps, "up": port.up_bps} for port in ports]
         result["traffic"] = traffic
     elif readings.traffic_error:
         result["traffic"] = {"error": readings.traffic_error}
     return result
+
+
+def _above(estimate_bps: int | None, sync_bps: int | None) -> bool:
+    """A DSL estimate above the sync rate is impossible: local LAN traffic (NAS, PC, mesh)
+    is counted as DSL. Such an estimate is not shown."""
+    return estimate_bps is not None and sync_bps is not None and estimate_bps > sync_bps
 
 
 def _speedtest(monitor: Monitor) -> dict:
