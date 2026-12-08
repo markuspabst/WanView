@@ -94,6 +94,9 @@ form.settings input[type=number] { width: 90px; }
 .dns-results { border-collapse: collapse; margin: 6px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .dns-results th, .dns-results td { padding: 3px 10px 3px 0; text-align: left; white-space: nowrap; }
 .dns-results th { color: var(--muted); font-weight: normal; }
+.chart .volume { border-collapse: collapse; margin: 10px 14px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.chart .volume th, .chart .volume td { padding: 3px 16px 3px 0; text-align: left; white-space: nowrap; }
+.chart .volume th { color: var(--muted); font-weight: normal; }
 .dns-form { display: grid; gap: 8px; }
 .dns-form label { display: grid; gap: 4px; }
 .dns-form textarea { font: inherit; }

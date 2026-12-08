@@ -155,7 +155,7 @@ def test_normal_sync_needs_enough_samples() -> None:
 
 def test_speed_test_sample_round_trip_and_split() -> None:
     sample = SpeedTestSample(TIME, 62.84, 112_000_000, 48_000_000, 27_000_000, None)
-    assert sample.csv_row == "2026-11-23T18:53:20Z,62.8,112000000,48000000,27000000,,"
+    assert sample.csv_row == "2026-11-23T18:53:20Z,62.8,112000000,48000000,27000000,,,,,,"
     assert sample.dsl_down_bps == 85_000_000
     assert sample.dsl_up_bps is None
     restored = SpeedTestSample.from_csv(sample.csv_row)
@@ -165,11 +165,32 @@ def test_speed_test_sample_round_trip_and_split() -> None:
 
 def test_speed_test_host_link_round_trip_and_legacy_rows() -> None:
     sample = SpeedTestSample(TIME, 20.0, 40_000_000, 30_000_000, None, None, HostLink.WIFI)
-    assert sample.csv_row.endswith(",wifi")
+    assert ",wifi," in sample.csv_row
     assert SpeedTestSample.from_csv(sample.csv_row) == sample
     # Written before the host_link column existed.
     legacy = SpeedTestSample.from_csv("2026-11-23T18:53:20Z,62.8,112000000,48000000,27000000,")
     assert legacy is not None and legacy.host_link is None and legacy.mobile_down_bps == 27_000_000
+
+
+def test_speed_test_volume_round_trip_and_rows_without_it() -> None:
+    sample = SpeedTestSample(TIME, 20.0, 100_000_000, 40_000_000, 50_000_000, None, HostLink.WIRED,
+                             100_000_000, 40_000_000, 50_000_000, None)
+    assert sample.csv_row.endswith(",wired,100000000,40000000,50000000,")
+    assert SpeedTestSample.from_csv(sample.csv_row) == sample
+    # Written before the volume columns existed.
+    older = SpeedTestSample.from_csv("2026-11-23T18:53:20Z,62.8,112000000,48000000,27000000,,wifi")
+    assert older is not None and older.host_link == HostLink.WIFI and older.down_bytes is None
+
+
+def overflow(rx: int | None, tx: int | None) -> OverflowSample:
+    return OverflowSample(TIME, 300.0, True, True, None, None, rx, tx, None, None)
+
+
+def test_5g_volume_between_overflow_polls() -> None:
+    assert overflow(5_000, 1_200).mobile_bytes_since(overflow(1_000, 200)) == (4_000, 1_000)
+    # Router rebooted: the counters restarted from 0, so their values are the bytes since.
+    assert overflow(300, 50).mobile_bytes_since(overflow(1_000, 200)) == (300, 50)
+    assert overflow(None, 50).mobile_bytes_since(overflow(1_000, 200)) == (None, 50)
 
 
 @pytest.mark.parametrize(("lan_down", "lan_up", "expected"), [

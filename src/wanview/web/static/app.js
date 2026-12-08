@@ -5,6 +5,9 @@ const STATE_INTERVAL_MS = 5000;   // also keeps live LAN traffic running on the 
 const HISTORY_INTERVAL_MS = 30000;
 const BITS_PER_MEGABIT = 1e6;
 const WHOLE_MEGABIT_THRESHOLD = 10;
+const BYTES_PER_MEGABYTE = 1e6;
+const BYTES_PER_GIGABYTE = 1e9;
+const MS_PER_SECOND = 1000;
 
 let current = null;
 let historyRange = "day";
@@ -22,6 +25,8 @@ function megabits(bps) {
   return value.toFixed(value < WHOLE_MEGABIT_THRESHOLD ? 1 : 0);
 }
 const rate = (bps) => `${megabits(bps)} Mbit/s`;
+const volume = (bytes) => (bytes >= BYTES_PER_GIGABYTE ? `${(bytes / BYTES_PER_GIGABYTE).toFixed(2)} GB`
+                                                       : `${Math.round(bytes / BYTES_PER_MEGABYTE)} MB`);
 const pair = (down, up, unit = "") => `${down} / ${up}${unit}`;
 const decibel = (value, unit) => (value === null || value === undefined ? "–" : `${Math.round(value * 10) / 10} ${unit}`);
 const plain = (value) => (value === null || value === undefined || value === "" ? "–" : String(value));
@@ -744,6 +749,74 @@ function bondingChart(rows, start, end, maxGapMs) {
                { bands, note: bands.length ? `${note || ""}${note ? " · " : ""}red: bonding leg down` : note });
 }
 
+// 5G data volume per local day with speed tests separated: the rest is normal use that
+// overflowed from DSL, i.e. what hybrid is actually needed for. h.mobileVolume rows:
+// [end time, 5G bytes down, up, seconds]; h.speedtest rows carry the test's 5G bytes at 9 and 10.
+function volumeCard(h) {
+  const title = "5G data volume";
+  const box = element("details", { class: "chart" });
+  box.open = !collapsedCharts().has(title);
+  box.addEventListener("toggle", () => rememberCollapsed(title, !box.open));
+  const heading = element("summary", {});
+  heading.append(element("span", {}, title), element("span", { class: "muted note" }, "↓ / ↑, speed tests separated"));
+  box.append(heading);
+
+  // Per day: [5G down, 5G up, speed tests' 5G down, up].
+  const days = new Map();
+  const add = (ms, index, bytes) => {
+    const key = new Date(ms).toDateString();
+    if (!days.has(key)) days.set(key, [0, 0, 0, 0]);
+    days.get(key)[index] += bytes || 0;
+  };
+  // An interval's bytes are spread evenly over it, so one across local midnight is split
+  // between the days by time.
+  for (const [time, down, up, seconds] of h.mobileVolume) {
+    const end = Date.parse(time), begin = end - seconds * MS_PER_SECOND;
+    if (begin >= end) { add(end, 0, down); add(end, 1, up); continue; }
+    for (let to = end; to > begin;) {
+      const midnight = new Date(to - 1);
+      midnight.setHours(0, 0, 0, 0);
+      const from = Math.max(begin, midnight.getTime());
+      const share = (to - from) / (end - begin);
+      add(from, 0, down * share); add(from, 1, up * share);
+      to = from;
+    }
+  }
+  // Older tests and tests without the router login have no 5G volume and cannot be separated.
+  let unknown = 0;
+  for (const r of h.speedtest) {
+    if (r[9] === null || r[9] === undefined) { unknown += 1; continue; }
+    add(Date.parse(r[0]), 2, r[9]); add(Date.parse(r[0]), 3, r[10]);
+  }
+  if (days.size === 0) {
+    box.append(element("p", { class: "muted" }, "No data available"));
+    return box;
+  }
+
+  const table = element("table", { class: "volume" });
+  const head = element("tr");
+  head.append(...["", "5G total", "speed tests", "other use"].map((text) => element("th", {}, text)));
+  table.append(head);
+  const line = (label, [down, up, testDown, testUp]) => {
+    const row = element("tr");
+    // Speed test bytes can exceed the interval totals at the range's first poll.
+    row.append(element("th", {}, label), element("td", {}, pair(volume(down), volume(up))),
+               element("td", {}, pair(volume(testDown), volume(testUp))),
+               element("td", {}, pair(volume(Math.max(0, down - testDown)), volume(Math.max(0, up - testUp)))));
+    table.append(row);
+  };
+  const totals = [0, 0, 0, 0];
+  const sorted = [...days].sort(([a], [b]) => Date.parse(b) - Date.parse(a));
+  for (const [key, values] of sorted) {
+    values.forEach((v, i) => { totals[i] += v; });
+    line(new Date(key).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }), values);
+  }
+  if (sorted.length > 1) line("Total", totals);
+  box.append(table);
+  if (unknown) box.append(element("p", { class: "muted" }, `Speed tests without a logged 5G volume (${unknown}) are not separated.`));
+  return box;
+}
+
 async function refreshHistory() {
   const response = await fetch(`/api/history?range=${historyRange}`);
   if (!response.ok) return;
@@ -819,6 +892,7 @@ async function refreshHistory() {
     chart("Signal quality (RSRQ)", "dB", ["5G", "LTE"], series(h.line, (r) => [r[5], r[6]]), start, end, detailsGap,
           { note: "interference and load; below −20 dB is poor" }),
     bondingChart(h.overflow, start, end, detailsGap),
+    volumeCard(h),
     chart("DSL overflow limit", "Mbit/s", ["↓ down", "↑ up"], series(h.overflow, (r) => [mbit(r[5]), mbit(r[6])]),
           start, end, detailsGap, { note: "above this DSL rate traffic overflows to 5G" }),
     eventsCard("Receiver events", h.events, ["receiver_state", "nr_cell", "lte_cell", "nr_band", "lte_band"]),

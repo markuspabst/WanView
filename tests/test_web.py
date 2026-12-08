@@ -125,7 +125,7 @@ def test_history_includes_all_logged_values(tmp_path: Path) -> None:
     assert h["status"][0][6:] == [250_000, 40_000]
     assert h["line"][0][7] == 12.5
     assert h["fec"][0][1] == 1200.0                # 600 corrected errors in 30 min
-    assert h["speedtest"][0][5:] == [80_000_000, 5_000_000]
+    assert h["speedtest"][0][5:7] == [80_000_000, 5_000_000]
     events = [row[1:] for row in h["events"] if row[0] <= _iso(start + timedelta(minutes=30))]
     assert events == [["online_since", "2026-11-24 10:00:00"], ["nr_band", "n28"]]
 
@@ -203,6 +203,21 @@ def test_history_includes_bonding_state(tmp_path: Path) -> None:
     with client(tmp_path, FakeRouter()) as api:
         row = api.get("/api/history?range=day").json()["overflow"][0]
         assert row[1:] == [2_000_000, 100_000, True, False, 84_716_000, 30_121_000]
+
+
+def test_history_has_5g_volume_and_speed_test_volume(tmp_path: Path) -> None:
+    data_log = router_log(tmp_path)
+    start = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
+    for minutes, rx, tx in ((0, 1_000, 100), (5, 9_000, 600), (10, 2_000, 300)):
+        data_log.append_overflow(OverflowSample(start + timedelta(minutes=minutes), 300.0, True, True, None, None,
+                                                rx, tx, None, None))
+    data_log.append_speedtest(SpeedTestSample(start, 20.0, 100_000_000, 40_000_000, 50_000_000, 40_000_000, None,
+                                              100_000_000, 40_000_000, 50_000_000, 40_000_000))
+    with client(tmp_path, FakeRouter()) as api:
+        h = api.get("/api/history?range=day").json()
+    # The second interval spans a router reboot: the counters restarted from 0.
+    assert [row[1:] for row in h["mobileVolume"]] == [[8_000, 500, 300.0], [2_000, 300, 300.0]]
+    assert h["speedtest"][0][7:] == [100_000_000, 40_000_000, 50_000_000, 40_000_000]
 
 
 def test_history_has_outages_line_details_and_crc_rate(tmp_path: Path) -> None:

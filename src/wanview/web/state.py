@@ -207,6 +207,7 @@ def history(data_log: DataLog | None, range_name: str, normal_sync: NormalSync) 
     crc_rates = [(current, ErrorRate.crc(previous, current)) for previous, current in pairs]
     fec_rates = [(current, ErrorRate.fec(previous, current)) for previous, current in pairs]
     statuses = data_log.status_samples(since) if data_log else []
+    overflows = data_log.overflow_samples(since) if data_log else []
     logged_events = data_log.event_samples(since) if data_log else []
     events = [[_iso(e.time), e.kind.value, e.value] for e in logged_events] + _band_changes(statuses)
     return {
@@ -231,10 +232,16 @@ def history(data_log: DataLog | None, range_name: str, normal_sync: NormalSync) 
         "overflow": [[_iso(s.time), s.mobile_down_bps, s.mobile_up_bps, s.dsl_leg_up, s.mobile_leg_up,
                       s.dsl_down_limit_kbps and s.dsl_down_limit_kbps * _KBIT,
                       s.dsl_up_limit_kbps and s.dsl_up_limit_kbps * _KBIT]
-                     for s in (data_log.overflow_samples(since) if data_log else [])],
-        # [time, down, up, latency ms, host link ("wired", "wifi" or None), 5G part down, up]
+                     for s in overflows],
+        # [time, 5G bytes down, up, seconds] since the previous overflow poll
+        "mobileVolume": [[_iso(current.time), *current.mobile_bytes_since(previous),
+                          (current.time - previous.time).total_seconds()]
+                         for previous, current in zip(overflows, overflows[1:])],
+        # [time, down, up, latency ms, host link ("wired", "wifi" or None), 5G part down, up,
+        #  bytes down, up, 5G bytes down, up (None in rows logged before volumes)]
         "speedtest": [[_iso(s.time), s.down_bps, s.up_bps, s.latency_ms, s.host_link.value if s.host_link else None,
-                       s.mobile_down_bps, s.mobile_up_bps]
+                       s.mobile_down_bps, s.mobile_up_bps, s.down_bytes, s.up_bytes, s.mobile_down_bytes,
+                       s.mobile_up_bytes]
                       for s in (data_log.speedtest_samples(since) if data_log else [])],
         # [time, kind, new value] in time order: logged events and 5G/LTE band changes
         "events": sorted(events),

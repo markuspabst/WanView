@@ -83,6 +83,7 @@ _SECONDS_PER_MINUTE = 60
 # The last result shown after a restart comes from the log of this window.
 _SPEEDTEST_HISTORY = timedelta(days=7)
 _BITS_PER_MEGABIT = 1_000_000
+_BITS_PER_BYTE = 8
 _COUNTER_POLL_PAUSE_SECONDS = 0.2
 # Last logged value per event kind is looked up this far back after a restart.
 _EVENT_MEMORY = timedelta(days=30)
@@ -457,6 +458,10 @@ class Monitor:
             # Other traffic on the receiver port during the test can push it above the total.
             return None if mobile is None else min(mobile, total_bps)
 
+        def volume(bps: int | None, seconds: float) -> int | None:
+            """Bytes of a phase from its rate; the rates are bytes moved over the phase's duration."""
+            return None if bps is None else round(bps * seconds / _BITS_PER_BYTE)
+
         def wired_bps(rate: LANTrafficRate | None, direction: str) -> int | None:
             if rate is None:
                 return None
@@ -472,9 +477,13 @@ class Monitor:
             kind = self._host_interface_kind()
             link = _HOST_LINKS[kind] if kind else link_from_router_ports(
                 measurement.down_bps, measurement.up_bps, wired_bps(down_rate, "down"), wired_bps(up_rate, "up"))
-            sample = SpeedTestSample(datetime.now(UTC), measurement.latency_ms, measurement.down_bps,
-                                     measurement.up_bps, mobile_bps(down_rate, "down", measurement.down_bps),
-                                     mobile_bps(up_rate, "up", measurement.up_bps), link)
+            mobile_down = mobile_bps(down_rate, "down", measurement.down_bps)
+            mobile_up = mobile_bps(up_rate, "up", measurement.up_bps)
+            sample = SpeedTestSample(
+                datetime.now(UTC), measurement.latency_ms, measurement.down_bps, measurement.up_bps, mobile_down,
+                mobile_up, link, volume(measurement.down_bps, measurement.down_seconds),
+                volume(measurement.up_bps, measurement.up_seconds), volume(mobile_down, measurement.down_seconds),
+                volume(mobile_up, measurement.up_seconds))
             self.last_speedtest = sample
             self.last_speedtrace = (trace(sample.time, "download", measurement.down_trace, Direction.DOWN)
                                     + trace(sample.time, "upload", measurement.up_trace, Direction.UP))

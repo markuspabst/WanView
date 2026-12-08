@@ -242,6 +242,17 @@ class OverflowSample:
             bits_per_second(previous.mobile_tx_bytes, tx, interval, wraps=False) if previous and interval else None,
         )
 
+    def mobile_bytes_since(self, previous: "OverflowSample") -> tuple[int | None, int | None]:
+        """5G volume (down, up) since `previous`. The receiver port's counters are 64-bit and
+        do not wrap; one that went backwards was reset (router reboot), so the bytes since
+        the reset are counted."""
+        def moved(before: int | None, after: int | None) -> int | None:
+            if before is None or after is None:
+                return None
+            return after - before if after >= before else after
+
+        return moved(previous.mobile_rx_bytes, self.mobile_rx_bytes), moved(previous.mobile_tx_bytes, self.mobile_tx_bytes)
+
     @property
     def csv_row(self) -> str:
         interval = repr(float(round(self.interval_seconds))) if self.interval_seconds is not None else ""
@@ -306,11 +317,19 @@ class SpeedTestSample:
     mobile_down_bps: int | None
     mobile_up_bps: int | None
     host_link: HostLink | None = None
+    down_bytes: int | None = None
+    """Data volume of the test, so it can be told apart from normal use; None in older rows."""
+    up_bytes: int | None = None
+    mobile_down_bytes: int | None = None
+    """5G part of the volume; None without router readings."""
+    mobile_up_bytes: int | None = None
 
-    CSV_HEADER = "time,latency_ms,down_bps,up_bps,mobile_down_bps,mobile_up_bps,host_link"
-    _FIELD_COUNT = 7
-    # Files written before `host_link` existed.
-    _LEGACY_FIELD_COUNT = 6
+    CSV_HEADER = ("time,latency_ms,down_bps,up_bps,mobile_down_bps,mobile_up_bps,host_link,"
+                  "down_bytes,up_bytes,mobile_down_bytes,mobile_up_bytes")
+    _FIELD_COUNT = 11
+    # Files written before the volume columns, and before `host_link` existed.
+    _LEGACY_FIELD_COUNTS = (7, 6)
+    _HOST_LINK_FIELD = 6
 
     @property
     def dsl_down_bps(self) -> int | None:
@@ -323,18 +342,22 @@ class SpeedTestSample:
     @property
     def csv_row(self) -> str:
         return _row([_time(self.time), round(self.latency_ms, 1), self.down_bps, self.up_bps,
-                     self.mobile_down_bps, self.mobile_up_bps, self.host_link.value if self.host_link else ""])
+                     self.mobile_down_bps, self.mobile_up_bps, self.host_link.value if self.host_link else "",
+                     self.down_bytes, self.up_bytes, self.mobile_down_bytes, self.mobile_up_bytes])
 
     @classmethod
     def from_csv(cls, row: str) -> "SpeedTestSample | None":
-        fields = _fields(row, cls._FIELD_COUNT) or _fields(row, cls._LEGACY_FIELD_COUNT)
+        fields = _fields(row, cls._FIELD_COUNT)
+        for count in cls._LEGACY_FIELD_COUNTS:
+            fields = fields or _fields(row, count)
         time = _parse_time(fields[0]) if fields else None
         latency, down, up = (_float(fields[1]), _int(fields[2]), _int(fields[3])) if fields else (None, None, None)
         if fields is None or time is None or latency is None or down is None or up is None:
             return None
-        link = fields[6] if len(fields) == cls._FIELD_COUNT else ""
+        link = fields[cls._HOST_LINK_FIELD] if len(fields) > cls._HOST_LINK_FIELD else ""
+        volume = [_int(field) for field in fields[cls._HOST_LINK_FIELD + 1:]]
         return cls(time, latency, down, up, _int(fields[4]), _int(fields[5]),
-                   HostLink(link) if link in HostLink._value2member_map_ else None)
+                   HostLink(link) if link in HostLink._value2member_map_ else None, *volume)
 
 
 @dataclass(frozen=True)
