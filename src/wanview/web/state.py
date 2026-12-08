@@ -17,6 +17,9 @@ _RUNNING = "running"
 _NR_BAND = "nr_band"
 _LTE_BAND = "lte_band"
 HISTORY_RANGES = {"day": timedelta(days=1), "week": timedelta(days=7), "month": timedelta(days=30)}
+# Status rows per history range at most: charts are about 1000 units wide, and 30 days of
+# 30 s polls (86,400 rows) made the response 9 MB and slow on a NAS. 24 hours stay complete.
+_MAX_STATUS_ROWS = 3000
 
 
 def _iso(time: datetime | None) -> str | None:
@@ -222,6 +225,7 @@ def history(data_log: DataLog | None, range_name: str, normal_sync: NormalSync) 
     overflows = data_log.overflow_samples(since) if data_log else []
     logged_events = data_log.event_samples(since) if data_log else []
     events = [[_iso(e.time), e.kind.value, e.value] for e in logged_events] + _band_changes(statuses)
+    status_step = HISTORY_RANGES[range_name] / _MAX_STATUS_ROWS
     return {
         "since": _iso(since),
         "now": _iso(datetime.now(UTC)),
@@ -230,7 +234,9 @@ def history(data_log: DataLog | None, range_name: str, normal_sync: NormalSync) 
         "status": [[_iso(s.time), _sync(s.dsl_downstream, s.online_status == _ONLINE),
                     _sync(s.dsl_upstream, s.online_status == _ONLINE), s.nr_signal, s.lte_signal, s.online_status == _ONLINE,
                     s.internet_download, s.internet_upload]
-                   for s in statuses],
+                   for s in _thinned(statuses, status_step)],
+        # Seconds per kept status row at most; consecutive rows may be this far apart without a gap.
+        "statusStep": status_step.total_seconds(),
         # [time, SNR down, SNR up, attainable down, attainable up (bit/s), 5G RSRQ, LTE RSRQ,
         #  attenuation down, up (dB)]
         "line": [[_iso(s.time), s.snr_margin_down, s.snr_margin_up, _bps(s.attainable_down_kbps),
@@ -261,6 +267,29 @@ def history(data_log: DataLog | None, range_name: str, normal_sync: NormalSync) 
         "dns": [[_iso(s.time), s.server, s.hostname, s.latency_ms, s.outcome.value]
                 for s in (data_log.dns_samples(since) if data_log else [])],
     }
+
+
+def _thinned(statuses: list[StatusSample], bucket: timedelta) -> list[StatusSample]:
+    """One row per `bucket` of time: an offline one if any (outages stay visible), else the
+    one with the lowest DSL sync (dips stay visible). Rows are in time order."""
+    result: list[StatusSample] = []
+    bucket_start: datetime | None = None
+    for sample in statuses:
+        if bucket_start is None or sample.time - bucket_start >= bucket:
+            bucket_start = sample.time
+            result.append(sample)
+            continue
+        if _worse(sample, result[-1]):
+            result[-1] = sample
+    return result
+
+
+def _worse(sample: StatusSample, kept: StatusSample) -> bool:
+    if (sample.online_status == _ONLINE) != (kept.online_status == _ONLINE):
+        return sample.online_status != _ONLINE
+    if sample.online_status != _ONLINE:
+        return False
+    return sample.dsl_downstream is not None and (kept.dsl_downstream is None or sample.dsl_downstream < kept.dsl_downstream)
 
 
 def _rates(rates: list) -> list:

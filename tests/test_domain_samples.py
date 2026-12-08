@@ -207,6 +207,12 @@ def test_only_wifi_links_limit_the_result() -> None:
     assert [link for link in HostLink if link.limits_result] == [HostLink.WIFI, HostLink.ROUTER_WIFI]
 
 
+@pytest.mark.parametrize("time", ["2026-11-23T18:53:20+01:00", "2026-11-23 18:53:20Z", "2026-11-23T18:53:20.5Z",
+                                  "2026-11-23", "2026-11-23T18:53:20"])
+def test_only_logged_utc_time_format_is_read(time: str) -> None:
+    assert SpeedTraceSample.from_csv(f"{time},down,3.0,100000000,40000000") is None
+
+
 def test_speed_trace_round_trip() -> None:
     sample = SpeedTraceSample(TIME, Direction.DOWN, TracePoint(3.0, 100_000_000, 40_000_000))
     assert sample.csv_row == "2026-11-23T18:53:20Z,down,3.0,100000000,40000000"

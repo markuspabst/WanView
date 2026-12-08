@@ -13,6 +13,8 @@ from wanview.domain.traffic import RECEIVER_PORT, BondingStatus, Direction, LANC
 _SEPARATOR = ","
 _REPLACEMENT = " "
 _TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+_TIME_LENGTH = len("2026-11-23T18:53:20Z")
+_DATE_LENGTH = len("2026-11-23")
 _YES = "1"
 _NO = "0"
 _SECONDS_PER_HOUR = 3600.0
@@ -23,8 +25,12 @@ def _time(value: datetime) -> str:
 
 
 def _parse_time(text: str) -> datetime | None:
+    """Only the logged form (`_TIME_FORMAT`). fromisoformat is about 10x faster than strptime,
+    which dominated loading 30 days of history, but accepts more forms: those are rejected first."""
+    if len(text) != _TIME_LENGTH or text[_DATE_LENGTH] != "T" or not text.endswith("Z"):
+        return None
     try:
-        return datetime.strptime(text, _TIME_FORMAT).replace(tzinfo=UTC)
+        return datetime.fromisoformat(text)
     except ValueError:
         return None
 

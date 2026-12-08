@@ -237,6 +237,29 @@ def test_history_has_5g_volume_and_speed_test_volume(tmp_path: Path) -> None:
     assert h["speedtest"][0][7:] == [100_000_000, 40_000_000, 50_000_000, 40_000_000]
 
 
+def test_long_history_is_thinned_keeping_dips_and_outages(tmp_path: Path) -> None:
+    data_log = router_log(tmp_path)
+    start = datetime.now(UTC).replace(microsecond=0) - timedelta(days=6)
+    normal = StatusSample(start, "online", 90_000_000, 40_000_000, None, None, None, None, None, None)
+    for poll in range(6 * 24 * 120):                      # 6 days, every 30 s
+        time = start + timedelta(seconds=30 * poll)
+        sample = StatusSample(time, "online", 90_000_000, 40_000_000, None, None, None, None, None, None)
+        if poll == 5000:
+            sample = StatusSample(time, "online", 30_000_000, 40_000_000, None, None, None, None, None, None)
+        if poll == 9000:
+            sample = StatusSample(time, "offline", None, None, None, None, None, None, None, None)
+        data_log.append_status(sample if poll else normal)
+    with client(tmp_path, FakeRouter()) as api:
+        week = api.get("/api/history?range=week").json()["status"]
+        day = api.get("/api/history?range=day").json()["status"]
+    assert len(week) <= 3000
+    assert any(row[1] == 30_000_000 for row in week)       # the sync dip survives
+    assert any(row[5] is False for row in week)            # the outage survives
+    assert len(day) >= 24 * 120 - 2                        # 24 hours are not thinned
+    with client(tmp_path, FakeRouter()) as api:
+        assert api.get("/api/history?range=week").json()["statusStep"] == 7 * 24 * 3600 / 3000
+
+
 def test_history_has_outages_line_details_and_crc_rate(tmp_path: Path) -> None:
     data_log = router_log(tmp_path)
     start = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)

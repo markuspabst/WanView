@@ -864,7 +864,8 @@ async function refreshHistory() {
   const start = firstTimes.length
     ? Math.max(Date.parse(h.since), Math.min(end - MIN_AXIS_SPAN_MS, ...firstTimes))
     : Date.parse(h.since);
-  const statusGap = (current ? current.settings.statusInterval : 30) * 1000 * GAP_FACTOR;
+  // Long ranges are thinned to one status row per `statusStep`: rows that far apart are no gap.
+  const statusGap = Math.max(current ? current.settings.statusInterval : 30, h.statusStep) * 1000 * GAP_FACTOR;
   const detailsGap = (current ? current.settings.detailsInterval : 300) * 1000 * GAP_FACTOR;
   const mbit = (v) => (v === null ? null : v / BITS_PER_MEGABIT);
   const series = (rows, map) => rows.map((row) => ({ time: Date.parse(row[0]), values: map(row) }));
