@@ -73,11 +73,11 @@ function renderConnection(state) {
   const s = state.status;
   if (!s) return rows("card-connection", [], state.router.model ? "Waiting for status…" : "Identifying router…");
   const entries = [
-    ["Router", plain(state.router.model)],
-    ["Firmware", plain(s.firmware)],
-    ["Internet", plain(s.online), s.onlineRating],
+    ["Router", plain(state.router.model), null, "Router model, read from the router without login."],
+    ["Firmware", plain(s.firmware), null, "Firmware version reported by the router; changes are listed under DSL events."],
+    ["Internet", plain(s.online), s.onlineRating, "Internet connection state reported by the router."],
   ];
-  if (s.onlineSince) entries.push(["Online since", s.onlineSince, null, "Router local time"]);
+  if (s.onlineSince) entries.push(["Online since", s.onlineSince, null, "Start of the current internet connection (router local time); a new value means a reconnect."]);
   rows("card-connection", entries);
 }
 
@@ -85,8 +85,9 @@ function renderDSL(state) {
   const s = state.status, d = state.dsl;
   if (!s) return rows("card-dsl", []);
   const entries = [
-    ["Link", plain(s.dslLink), s.dslLinkRating],
-    ...(d && d.mode ? [["Mode", d.mode, null, d.state ? `Line state: ${d.state}` : null]] : []),
+    ["Link", plain(s.dslLink), s.dslLinkRating, "DSL link state: online when the modem is synchronised with the exchange."],
+    ...(d && d.mode ? [["Mode", d.mode, null,
+                        ["DSL operating mode (standard and profile).", d.state && `Line state: ${d.state}`].filter(Boolean).join(" ")]] : []),
     ["Sync ↓ / ↑", pair(megabits(s.syncDown), rate(s.syncUp)), s.syncRating,
      s.syncNormalDown ? `Normal (median of 7 days): ${pair(megabits(s.syncNormalDown), rate(s.syncNormalUp))}`
                       : "Rated once about an hour of status polls is logged."],
@@ -94,9 +95,12 @@ function renderDSL(state) {
   if (d) {
     const perHour = (v) => (v === null ? "–" : `${Math.round(v)}/h`);
     entries.push(
-      ["Attainable ↓ / ↑", pair(megabits(d.attainableDown), rate(d.attainableUp))],
-      ["SNR margin ↓ / ↑", pair(decibel(d.snrDown, "dB"), decibel(d.snrUp, "dB")), d.snrRating],
-      ["Attenuation ↓ / ↑", pair(decibel(d.attenuationDown, "dB"), decibel(d.attenuationUp, "dB"))],
+      ["Attainable ↓ / ↑", pair(megabits(d.attainableDown), rate(d.attainableUp)), null,
+       "Highest rate the line could sync at now (line capacity). Above the sync rate is normal: the provider caps the profile."],
+      ["SNR margin ↓ / ↑", pair(decibel(d.snrDown, "dB"), decibel(d.snrUp, "dB")), d.snrRating,
+       "Signal-to-noise reserve. Rating: from 12 dB excellent, 10 good, 6 fair, below 6 dB poor (resyncs likely)."],
+      ["Attenuation ↓ / ↑", pair(decibel(d.attenuationDown, "dB"), decibel(d.attenuationUp, "dB")), null,
+       "Signal loss on the cable, mainly from its length. Should stay stable; a rise hints at a wiring problem."],
       ["CRC errors ↓ / ↑", pair(plain(d.crcDown), plain(d.crcUp)), d.crcRating,
        d.crcPerHourDown === null && d.crcPerHourUp === null ? "Totals since the last resync; rated from the second poll on."
          : `Totals since the last resync. Increase: ${perHour(d.crcPerHourDown)} ↓, ${perHour(d.crcPerHourUp)} ↑.`],
@@ -106,7 +110,10 @@ function renderDSL(state) {
     );
   }
   // With a 5G receiver the internet rate is the DSL overflow limit, shown under bonding.
-  if (!state.hasReceiver) entries.push(["Internet ↓ / ↑", pair(megabits(s.internetDown), rate(s.internetUp))]);
+  if (!state.hasReceiver) {
+    entries.push(["Internet ↓ / ↑", pair(megabits(s.internetDown), rate(s.internetUp)), null,
+                  "Internet rate as reported by the router (provisioned rate, not measured traffic)."]);
+  }
   rows("card-dsl", entries);
 }
 
@@ -116,7 +123,8 @@ function renderBonding(state) {
   if (!b) return;
   const entries = [];
   if (b.dslLegUp !== null) {
-    entries.push(["DSL / 5G legs", pair(b.dslLegUp ? "up" : "down", b.mobileLegUp ? "up" : "down"), b.legsRating]);
+    entries.push(["DSL / 5G legs", pair(b.dslLegUp ? "up" : "down", b.mobileLegUp ? "up" : "down"), b.legsRating,
+                  "Hybrid bonding connections over DSL and 5G; both must be up for traffic to overflow to 5G."]);
   }
   entries.push(["DSL limit ↓ / ↑", pair(megabits(b.limitDown), rate(b.limitUp)), null, "Traffic above these rates overflows from DSL to 5G."]);
   if (t && t.mobileDown !== undefined) {
@@ -130,23 +138,27 @@ function renderBonding(state) {
     entries.push(["5G average ↓ / ↑", pair(megabits(b.overflowDown), rate(b.overflowUp)), null,
                   `Average 5G traffic over the last ${Math.round(b.overflowInterval / 60)} min.`]);
   } else if (state.router.hasPassword) {
-    entries.push(["5G overflow ↓ / ↑", "measuring…"]);
+    entries.push(["5G overflow ↓ / ↑", "measuring…", null,
+                  `Needs two line-details polls (every ${Math.round(state.settings.detailsInterval / 60)} min).`]);
   }
   rows("card-bonding", entries);
 }
+
+const RSRP_HELP = "RSRP is signal strength: from −80 dBm excellent, −90 good, −100 fair, below poor.";
+const RSRQ_HELP = "RSRQ is signal quality (interference, load): from −10 dB excellent, −15 good, −20 fair, below poor.";
 
 function renderReceiver(state) {
   show("card-receiver", state.hasReceiver);
   const s = state.status, r = state.receiver;
   if (!s || !state.hasReceiver) return;
   const title = (tech, band) => [tech, band].filter(Boolean).join(" ");
-  const help = (cell) => ["RSRP / RSRQ", cell.pci && `cell ID (PCI) ${cell.pci}`].filter(Boolean).join(" · ");
+  const help = (cell) => [`RSRP / RSRQ. ${RSRP_HELP} ${RSRQ_HELP}`, cell.pci && `Cell ID (PCI) ${cell.pci}.`].filter(Boolean).join(" ");
   const entries = r
-    ? [["Receiver", plain(r.state), r.stateRating],
+    ? [["Receiver", plain(r.state), r.stateRating, "State of the external 5G receiver on LAN1."],
        [title("5G", r.nr.band), pair(decibel(r.nr.rsrp, "dBm"), decibel(r.nr.rsrq, "dB")), r.nr.rating, help(r.nr)],
        [title("LTE", r.lte.band), pair(decibel(r.lte.rsrp, "dBm"), decibel(r.lte.rsrq, "dB")), r.lte.rating, help(r.lte)]]
-    : [[title("5G", s.nrBand), decibel(s.nrSignal, "dBm"), s.signalRating, "RSRP"],
-       [title("LTE", s.lteBand), decibel(s.lteSignal, "dBm"), null, "RSRP"]];
+    : [[title("5G", s.nrBand), decibel(s.nrSignal, "dBm"), s.signalRating, `RSRP. ${RSRP_HELP}`],
+       [title("LTE", s.lteBand), decibel(s.lteSignal, "dBm"), null, `RSRP. ${RSRP_HELP}`]];
   rows("card-receiver", entries);
 }
 
@@ -156,15 +168,17 @@ function renderSpeedtest(state) {
   button.disabled = t.running || state.paused || Boolean(state.routerBackTime);
   button.textContent = t.running ? "Running…" : "Run";
   const entries = [];
-  if (t.running) entries.push(["Status", "measuring, about 20 s"]);
-  if (t.error) entries.push(["Error", t.error, "poor"]);
+  if (t.running) entries.push(["Status", "measuring, about 20 s", null, "Latency, then 8 s download, then 8 s upload."]);
+  if (t.error) entries.push(["Error", t.error, "poor", "Why the last test failed or was refused."]);
   const last = t.last;
   if (last) {
-    entries.push(["Down / up", pair(megabits(last.down), rate(last.up))]);
+    entries.push(["Down / up", pair(megabits(last.down), rate(last.up)), null,
+                  "Measured against speed.cloudflare.com with 4 parallel streams for 8 s per direction."]);
     if (last.mobileDown !== null || last.mobileUp !== null) {
       entries.push(["DSL / 5G ↓", pair(megabits(last.dslDown), rate(last.mobileDown)), null,
                     "5G share from the receiver port during the test; other traffic in that time counts too."],
-                   ["DSL / 5G ↑", pair(megabits(last.dslUp), rate(last.mobileUp))]);
+                   ["DSL / 5G ↑", pair(megabits(last.dslUp), rate(last.mobileUp)), null,
+                    "5G share from the receiver port during the test; other traffic in that time counts too."]);
     }
     const links = {
       wired: ["wired", "excellent", "The host's network interface is wired: the result measures the line."],
@@ -175,8 +189,10 @@ function renderSpeedtest(state) {
     const [linkText, linkRating, linkHelp] = links[last.hostLink]
       || ["unknown", null, "Needs Linux with the host's network visible (Docker: network_mode: host) or the router login."];
     entries.push(["Connection", linkText, linkRating, linkHelp]);
-    entries.push(["Latency", `${Math.round(last.latencyMs)} ms`],
-                 ["Measured", new Date(last.time).toLocaleString([], { dateStyle: "short", timeStyle: "short" })]);
+    entries.push(["Latency", `${Math.round(last.latencyMs)} ms`, null,
+                  "Median round trip of 8 small requests to Cloudflare, before the throughput phases."],
+                 ["Measured", new Date(last.time).toLocaleString([], { dateStyle: "short", timeStyle: "short" }), null,
+                  "Time of the last test."]);
   }
   rows("card-speedtest", entries, "No test yet.");
   renderSpeedtrace(t);
@@ -284,8 +300,10 @@ function renderTraffic(state) {
   const active = t.ports.filter((p) => (p.down || 0) + (p.up || 0) > 0);
   const total = (key) => t.ports.reduce((sum, p) => sum + (p[key] || 0), 0);
   rows("card-traffic", [
-    ...active.map((p) => [`LAN${p.number} ↓ / ↑`, pair(megabits(p.down), rate(p.up))]),
-    ["Wired total ↓ / ↑", pair(megabits(total("down")), rate(total("up")))],
+    ...active.map((p) => [`LAN${p.number} ↓ / ↑`, pair(megabits(p.down), rate(p.up)), null,
+                          `Live, every 5 s. ↓ to the device on LAN${p.number}, ↑ from it; includes local traffic between devices.`]),
+    ["Wired total ↓ / ↑", pair(megabits(total("down")), rate(total("up"))), null,
+     "Sum of the LAN ports listed (5G receiver excluded). Wi-Fi traffic is not counted."],
   ]);
 }
 
@@ -318,6 +336,7 @@ function renderHeader(state) {
   else if (state.router.ignored) text = "Ignored router (not monitored)";
   else if (s) text = `↓${megabits(s.syncDown)} ↑${megabits(s.syncUp)}`;
   summary.replaceChildren(text);
+  summary.title = s && text.startsWith("↓") ? "DSL sync rate ↓ / ↑ in Mbit/s" : "";
   // Sync below the line's normal rate is flagged next to the rates.
   if (s && !state.paused && !state.routerBackTime && s.syncRating && s.syncRating !== "excellent") {
     const mark = indicator(s.syncRating).firstChild;
@@ -799,7 +818,10 @@ function volumeCard(h) {
 
   const table = element("table", { class: "volume" });
   const head = element("tr");
-  head.append(...["", "5G total", "speed tests", "other use"].map((text) => element("th", {}, text)));
+  const columns = [["", ""], ["5G total", "Everything over 5G, from the receiver port's byte counters."],
+                   ["speed tests", "5G part of WanView's own speed tests."],
+                   ["other use", "5G total minus speed tests: traffic DSL could not carry."]];
+  head.append(...columns.map(([text, help]) => element("th", help ? { title: help } : {}, text)));
   table.append(head);
   const line = (label, [down, up, testDown, testUp]) => {
     const row = element("tr");
