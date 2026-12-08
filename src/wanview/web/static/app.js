@@ -245,7 +245,7 @@ function renderDns(state) {
 // Per server and test run: median and slowest answer of the test names; failures are counted.
 function dnsCharts(rows, servers, start, end) {
   const order = [...new Set([...servers, ...rows.map((r) => r[1])])];
-  if (order.length === 0) return [chart("DNS answer time", "ms", ["median", "slowest"], [], start, end, Infinity)];
+  if (order.length === 0) return [chart("DNS answer time", "ms", ["median", "slowest"], [], start, end, Infinity, { better: BETTER.LOWER })];
   return order.map((server) => {
     const runs = new Map();
     let failed = 0;
@@ -261,7 +261,7 @@ function dnsCharts(rows, servers, start, end) {
       return { time: Date.parse(time), values: [median, sorted.length ? sorted[sorted.length - 1] : null] };
     });
     return chart(`DNS ${server}`, "ms", ["median", "slowest"], points, start, end, Infinity,
-                 { dots: true, note: failed ? `${failed} unanswered or failed queries` : null });
+                 { better: BETTER.LOWER, dots: true, note: failed ? `${failed} unanswered or failed queries` : null });
   });
 }
 
@@ -286,7 +286,7 @@ function renderSpeedtrace(t) {
     const measured5G = rows.some((r) => r[2] !== null);
     const note = !measured5G ? "5G part needs the device password and a receiver"
       : onset === null ? "5G not used" : `5G joined after ${onset.toFixed(1)} s`;
-    return chart(title, "Mbit/s", ["total", "5G"], points, 0, end, Infinity, { dots: true, note, secondsAxis: true });
+    return chart(title, "Mbit/s", ["total", "5G"], points, 0, end, Infinity, { better: BETTER.HIGHER, dots: true, note, secondsAxis: true });
   };
   container.replaceChildren(panel("Last test: download over time", t.trace.down, t.trace.downOnset),
                             panel("Last test: upload over time", t.trace.up, t.trace.upOnset));
@@ -616,21 +616,25 @@ function niceTicks(low, high) {
 }
 
 const SERIES_COLORS = ["var(--series1)", "var(--series2)"];
+// Which values are better, shown in every chart header. USAGE: traffic amounts, not quality.
+const BETTER = { HIGHER: "higher is better", CLOSER_TO_ZERO: "higher (closer to 0) is better", LOWER: "lower is better",
+                 USAGE: "usage, not quality" };
 const WIFI_COLORS = ["var(--wifi1)", "var(--wifi2)"];
 
 // Options: `dots` marks every point (sparse series such as speed tests; points with
 // `wifi: true` are marked in the Wi-Fi colour); `bands` shades [startMs, endMs] ranges
 // red (problems); `note` is extra header text; `wifiNote` adds a legend entry in the
 // Wi-Fi colour; `palette` replaces the series colours; `references` draws a dashed
-// line per series at that value (null: none).
+// line per series at that value (null: none); `better` is one of BETTER.
 function chart(title, unit, names, points, start, end, maxGapMs,
                { dots = false, bands = [], note = null, wifiNote = null, palette = SERIES_COLORS, references = [],
-                 secondsAxis = false } = {}) {
+                 secondsAxis = false, better = null } = {}) {
   const box = element("details", { class: "chart" });
   box.open = !collapsedCharts().has(title);
   box.addEventListener("toggle", () => rememberCollapsed(title, !box.open));
   const heading = element("summary", {});
   heading.append(element("span", {}, title), element("span", { class: "muted" }, unit));
+  if (better) heading.append(element("span", { class: "muted note" }, better));
   if (note) heading.append(element("span", { class: "muted note" }, note));
   const legend = element("span", { class: "legend" });
   names.forEach((name, i) => legend.append(element("span", { style: `color: ${palette[i]}` }, `■ ${name}  `)));
@@ -769,7 +773,7 @@ function bondingChart(rows, start, end, maxGapMs) {
   const last = rows.length ? rows[rows.length - 1] : null;
   const note = last && last[5] ? `DSL limit ${megabits(last[5])} / ${megabits(last[6])} Mbit/s` : null;
   return chart("Hybrid bonding: 5G overflow", "Mbit/s", ["↓ down", "↑ up"], points, start, end, maxGapMs,
-               { bands, note: bands.length ? `${note || ""}${note ? " · " : ""}red: bonding leg down` : note });
+               { better: BETTER.USAGE, bands, note: bands.length ? `${note || ""}${note ? " · " : ""}red: bonding leg down` : note });
 }
 
 // 5G data volume per local day with speed tests separated: the rest is normal use that
@@ -871,18 +875,19 @@ async function refreshHistory() {
     .filter(Boolean).join(" · ") || null;
   document.getElementById("charts-dsl").replaceChildren(
     chart("DSL sync rate", "Mbit/s", ["↓ down", "↑ up"], series(h.status, (r) => [mbit(r[1]), mbit(r[2])]), start, end, statusGap,
-          { references: normal, bands: outages, note: syncNote }),
-    chart("SNR margin", "dB", ["↓ down", "↑ up"], series(h.line, (r) => [r[1], r[2]]), start, end, detailsGap),
+          { better: BETTER.HIGHER, references: normal, bands: outages, note: syncNote }),
+    chart("SNR margin", "dB", ["↓ down", "↑ up"], series(h.line, (r) => [r[1], r[2]]), start, end, detailsGap,
+          { better: BETTER.HIGHER }),
     chart("Attainable rate", "Mbit/s", ["↓ down", "↑ up"], series(h.line, (r) => [mbit(r[3]), mbit(r[4])]), start, end, detailsGap,
-          { note: "line capacity; a slow decline means a degrading line" }),
+          { better: BETTER.HIGHER, note: "line capacity; a slow decline means a degrading line" }),
     chart("CRC errors", "per hour", ["↓ down", "↑ up"], series(h.crc, (r) => [r[1], r[2]]), start, end, detailsGap,
-          { note: "uncorrectable; 0 is normal" }),
+          { better: BETTER.LOWER, note: "uncorrectable; 0 is normal" }),
     chart("FEC errors", "per hour", ["↓ down", "↑ up"], series(h.fec, (r) => [r[1], r[2]]), start, end, detailsGap,
-          { note: "corrected; normal in operation, a jump hints at interference" }),
+          { better: BETTER.LOWER, note: "corrected; normal in operation, a jump hints at interference" }),
     chart("Attenuation", "dB", ["↓ down", "↑ up"], series(h.line, (r) => [r[7], r[8]]), start, end, detailsGap,
-          { note: "stable on a healthy line" }),
+          { better: BETTER.LOWER, note: "stable on a healthy line" }),
     chart("Internet rate", "Mbit/s", ["↓ down", "↑ up"], series(h.status, (r) => [mbit(r[6]), mbit(r[7])]), start, end,
-          statusGap, { note: "as reported by the router" }),
+          statusGap, { better: BETTER.HIGHER, note: "as reported by the router" }),
     eventsCard("Connection and DSL events", h.events, ["online_since", "firmware", "dsl_mode", "dsl_state"]),
   );
   // Tests are minutes to hours apart: connect them all, mark each one.
@@ -893,34 +898,35 @@ async function refreshHistory() {
   const rates = (r) => [mbit(r[1]), mbit(r[2])];
   const lineTests = h.speedtest.filter((r) => !onWifi(r)), wifiTests = h.speedtest.filter(onWifi);
   const panels = [chart("Download / upload", "Mbit/s", ["↓ down", "↑ up"], tests(lineTests, rates), start, end, Infinity,
-                        { dots: true, note: wifiTests.length ? "without Wi-Fi tests" : null })];
+                        { better: BETTER.HIGHER, dots: true, note: wifiTests.length ? "without Wi-Fi tests" : null })];
   if (wifiTests.length) {
     // Whole panel in the Wi-Fi palette; the points need no extra marking there.
     panels.push(chart("Download / upload over Wi-Fi", "Mbit/s", ["↓ down", "↑ up"],
                       tests(wifiTests, rates).map((p) => ({ ...p, wifi: false })), start, end,
-                      Infinity, { dots: true, note: "limited by Wi-Fi, not the line", palette: WIFI_COLORS }));
+                      Infinity, { better: BETTER.HIGHER, dots: true, note: "limited by Wi-Fi, not the line", palette: WIFI_COLORS }));
   }
   panels.push(chart("Latency", "ms", ["latency"], tests(h.speedtest, (r) => [r[3]]), start, end, Infinity,
-                    { dots: true, wifiNote: wifiTests.length ? "Wi-Fi" : null }));
+                    { better: BETTER.LOWER, dots: true, wifiNote: wifiTests.length ? "Wi-Fi" : null }));
   // DSL / 5G split from the receiver port during each test (needs device password and receiver).
   const splitTests = h.speedtest.filter((r) => r[5] !== null && r[5] !== undefined);
   if (splitTests.length) {
     const split = (total, mobile) => [mbit(Math.max(0, total - mobile)), mbit(mobile)];
     panels.push(chart("Download: DSL and 5G", "Mbit/s", ["DSL", "5G"], tests(splitTests, (r) => split(r[1], r[5])),
-                      start, end, Infinity, { dots: true }),
+                      start, end, Infinity, { better: BETTER.USAGE, dots: true }),
                 chart("Upload: DSL and 5G", "Mbit/s", ["DSL", "5G"], tests(splitTests, (r) => split(r[2], r[6])),
-                      start, end, Infinity, { dots: true }));
+                      start, end, Infinity, { better: BETTER.USAGE, dots: true }));
   }
   document.getElementById("charts-speedtest").replaceChildren(...panels);
   document.getElementById("charts-dns").replaceChildren(...dnsCharts(h.dns, current ? current.dns.servers : [], start, end));
   document.getElementById("charts-mobile").replaceChildren(
-    chart("Receiver signal (RSRP)", "dBm", ["5G", "LTE"], series(h.status, (r) => [r[3], r[4]]), start, end, statusGap),
+    chart("Receiver signal (RSRP)", "dBm", ["5G", "LTE"], series(h.status, (r) => [r[3], r[4]]), start, end, statusGap,
+          { better: BETTER.CLOSER_TO_ZERO }),
     chart("Signal quality (RSRQ)", "dB", ["5G", "LTE"], series(h.line, (r) => [r[5], r[6]]), start, end, detailsGap,
-          { note: "interference and load; below −20 dB is poor" }),
+          { better: BETTER.CLOSER_TO_ZERO, note: "interference and load; below −20 dB is poor" }),
     bondingChart(h.overflow, start, end, detailsGap),
     volumeCard(h),
     chart("DSL overflow limit", "Mbit/s", ["↓ down", "↑ up"], series(h.overflow, (r) => [mbit(r[5]), mbit(r[6])]),
-          start, end, detailsGap, { note: "above this DSL rate traffic overflows to 5G" }),
+          start, end, detailsGap, { better: BETTER.HIGHER, note: "above this DSL rate traffic overflows to 5G" }),
     eventsCard("Receiver events", h.events, ["receiver_state", "nr_cell", "lte_cell", "nr_band", "lte_band"]),
   );
 }
