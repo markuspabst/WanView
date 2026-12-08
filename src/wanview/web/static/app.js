@@ -651,7 +651,12 @@ function chart(title, unit, names, points, start, end, maxGapMs,
     box.append(empty);
     return box;
   }
-  let low = Math.min(...values), high = Math.max(...values);
+  // A loop, not Math.min(...values): 30 days of status polls exceed the engine's argument limit.
+  let low = Infinity, high = -Infinity;
+  for (const v of values) {
+    if (v < low) low = v;
+    if (v > high) high = v;
+  }
   // Counts and rates are never negative: their axis starts at 0.
   const nonNegative = low >= 0;
   if (low === high) { low -= 1; high += 1; }
