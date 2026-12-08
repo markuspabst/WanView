@@ -74,6 +74,12 @@ def test_overflow_rate_against_logged_previous_sample() -> None:
     assert OverflowSample.from_csv(second.csv_row) == second
 
 
+def test_overflow_counter_reset_below_4_gb_gives_no_rate() -> None:
+    first = OverflowSample.measure(TIME, BONDING, counters(1_000_000_000, 200_000_000), None)
+    second = OverflowSample.measure(TIME + timedelta(seconds=300), BONDING, counters(5_000, 1_000), first)
+    assert (second.mobile_down_bps, second.mobile_up_bps) == (None, None)
+
+
 def test_overflow_counter_reset_gives_no_rate() -> None:
     first = OverflowSample.measure(TIME, BONDING, counters(473_000_000_000, 27_000_000_000), None)
     second = OverflowSample.measure(TIME + timedelta(seconds=300), BONDING, counters(5_000, 1_000), first)

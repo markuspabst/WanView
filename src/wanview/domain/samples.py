@@ -237,8 +237,9 @@ class OverflowSample:
         return cls(
             time, interval, bonding.dsl_leg_up, bonding.mobile_leg_up, bonding.dsl_down_overflow_kbps,
             bonding.dsl_up_overflow_kbps, rx, tx,
-            bits_per_second(previous.mobile_rx_bytes, rx, interval) if previous and interval else None,
-            bits_per_second(previous.mobile_tx_bytes, tx, interval) if previous and interval else None,
+            # The receiver port (LAN1) has 64-bit counters.
+            bits_per_second(previous.mobile_rx_bytes, rx, interval, wraps=False) if previous and interval else None,
+            bits_per_second(previous.mobile_tx_bytes, tx, interval, wraps=False) if previous and interval else None,
         )
 
     @property

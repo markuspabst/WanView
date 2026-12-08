@@ -89,16 +89,23 @@ def test_counters_parse_bytes_column() -> None:
 
 
 def test_rate_handles_32_bit_wrap() -> None:
-    new = LANCounters.from_page(EngineerPage("""
+    old = LANCounters.from_page(EngineerPage("""
     var max_interface = 2;
-    inte_face_tx[0][1] = 704;
-    inte_face_rx[0][1] = 1100;
-    inte_face_tx[1][1] = 1924009923;
+    inte_face_tx[0][1] = 4294967000;
+    inte_face_rx[0][1] = 100;
+    inte_face_tx[1][1] = 4294967000;
     inte_face_rx[1][1] = 3973273581;
     """))
-    rate = LANTrafficRate.between(LANCounters.from_page(LAN_PAGE), new, 2)
+    new = LANCounters.from_page(EngineerPage("""
+    var max_interface = 2;
+    inte_face_tx[0][1] = 4294968000;
+    inte_face_rx[0][1] = 1100;
+    inte_face_tx[1][1] = 704;
+    inte_face_rx[1][1] = 3973273581;
+    """))
+    rate = LANTrafficRate.between(old, new, 2)
     assert rate is not None
-    # Port 1 TX wrapped: 4294967000 -> 704 is 1000 bytes.
+    # LAN1 is 64-bit and passes 2^32; LAN2 TX wrapped: 4294967000 -> 704 is 1000 bytes.
     assert rate.ports[0] == PortRate(1, 4000, 4000)
     assert rate.ports[1] == PortRate(2, 4000, 0)
 
@@ -120,6 +127,12 @@ def test_delta_above_4_gb_on_64_bit_counter_is_not_truncated() -> None:
 
 def test_reset_of_64_bit_counter_gives_no_rate() -> None:
     rate = LANTrafficRate.between(single_port(473_000_000_000), single_port(1_000), 300)
+    assert rate is not None and rate.ports[0].up_bps is None
+
+
+def test_reset_of_64_bit_counter_below_4_gb_gives_no_rate() -> None:
+    # LAN1 never wraps at 32 bits: going backwards is a router reboot, not 4 GB of traffic.
+    rate = LANTrafficRate.between(single_port(1_000_000_000), single_port(1_000), 300)
     assert rate is not None and rate.ports[0].up_bps is None
 
 

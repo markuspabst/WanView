@@ -23,6 +23,7 @@ RECEIVER_PORT = 1
 _BYTES_COLUMN = 1
 # LAN2–4 byte counters are 32-bit and wrap (≈ every 6 min at 100 Mbit/s); LAN1 is 64-bit.
 _COUNTER_MODULUS = 1 << 32
+_64_BIT_COUNTER_PORT = 1
 _BITS_PER_BYTE = 8
 _LEG_UP = "Up"
 # Without router readings a speed test trace has one point per this many seconds.
@@ -66,12 +67,13 @@ class LANCounters:
         return next((port for port in self.ports if port.number == number), None)
 
 
-def bits_per_second(before: int | None, after: int | None, seconds: float) -> int | None:
-    """Rate between two byte-counter readings. A counter that went backwards is one
-    32-bit wrap; backwards beyond 32 bits is a reset (router reboot) and gives None."""
+def bits_per_second(before: int | None, after: int | None, seconds: float, *, wraps: bool = True) -> int | None:
+    """Rate between two byte-counter readings. On a 32-bit counter (`wraps`) going
+    backwards is one wrap, backwards beyond 32 bits a reset (router reboot); on a 64-bit
+    counter going backwards is always a reset. A reset gives None."""
     if before is None or after is None or seconds <= 0:
         return None
-    if after < before and before >= _COUNTER_MODULUS:
+    if after < before and (not wraps or before >= _COUNTER_MODULUS):
         return None
     delta = after - before if after >= before else _COUNTER_MODULUS - before + after
     return int(delta * _BITS_PER_BYTE / seconds)
@@ -97,10 +99,11 @@ class LANTrafficRate:
         rates = []
         for port in new.ports:
             previous = old.port(port.number)
+            wraps = port.number != _64_BIT_COUNTER_PORT
             rates.append(PortRate(
                 number=port.number,
-                down_bps=bits_per_second(previous and previous.tx_bytes, port.tx_bytes, seconds),
-                up_bps=bits_per_second(previous and previous.rx_bytes, port.rx_bytes, seconds),
+                down_bps=bits_per_second(previous and previous.tx_bytes, port.tx_bytes, seconds, wraps=wraps),
+                up_bps=bits_per_second(previous and previous.rx_bytes, port.rx_bytes, seconds, wraps=wraps),
             ))
         return cls(tuple(rates))
 
