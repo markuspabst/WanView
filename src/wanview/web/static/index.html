@@ -125,7 +125,7 @@
             <label>Servers (IP addresses, "router" = the router itself), one per line
               <textarea id="dns-servers" rows="4" required></textarea></label>
             <label>Test names, one per line <textarea id="dns-hostnames" rows="3" required></textarea></label>
-            <label title="0 = off">Test every (min, 0 = off) <input id="dns-interval" type="number" min="0" max="1440" step="5" required></label>
+            <label title="0 turns automatic tests off. Otherwise 5 to 1440 minutes (24 h).">Test every (min): 0 = off, or 5–1440 <input id="dns-interval" type="number" min="0" max="1440" required></label>
             <button type="submit">Save</button>
           </form>
           <p class="muted">Each server is asked directly (one A query per name, 2 s timeout, no cache), so its own answer time is measured.</p>
@@ -138,9 +138,9 @@
       <h2>Settings</h2>
       <form id="settings-form" class="settings">
         <label>Router address <input id="router-url" type="url" required></label>
-        <label>Status every (s) <input id="status-interval" type="number" min="10" max="600" step="10" required></label>
-        <label>Line details every (s) <input id="details-interval" type="number" min="60" max="3600" step="60" required></label>
-        <label title="0 = off; each test loads the line for about 20 s">Speed test every (min, 0 = off) <input id="speedtest-interval" type="number" min="0" max="1440" step="30" required></label>
+        <label title="Status (sync rate, online state, signal) is read without login.">Status every (s): 10–600 <input id="status-interval" type="number" min="10" max="600" required></label>
+        <label title="Line details need the router login, which the router allows only once at a time: longer intervals leave the router's web interface free more often.">Line details every (s): 60–3600 <input id="details-interval" type="number" min="60" max="3600" required></label>
+        <label title="0 turns automatic tests off. Otherwise 30 to 1440 minutes (24 h): Cloudflare refuses frequent automated tests, and each test loads the line for about 20 s.">Speed test every (min): 0 = off, or 30–1440 <input id="speedtest-interval" type="number" min="0" max="1440" required></label>
         <button type="submit">Save</button>
       </form>
       <form id="password-form" class="settings">
